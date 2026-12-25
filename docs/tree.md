@@ -1,6 +1,6 @@
 # docgen-mcp-server - Directory Structure
 
-Generated on: 2026-11-22 01:20:44
+Generated on: 2026-12-25 23:32:55
 
 ```text
 docgen-mcp-server/
@@ -216,6 +216,7 @@ docgen-mcp-server/
 ├── server.json
 ├── tsconfig.build.json
 ├── tsconfig.json
+├── tsconfig.scripts.json
 └── vitest.config.ts
 ```
 
