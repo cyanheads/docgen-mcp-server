@@ -18,10 +18,11 @@ beforeEach(() => {
 type RenderInput = Parameters<typeof renderPdfTool.handler>[0];
 
 async function render(
-  html: string,
+  input: string | RenderInput['source'],
   pageOptions?: Partial<NonNullable<RenderInput['pageOptions']>>,
 ) {
-  const result = await runToolContract(renderPdfTool, { source: { html }, pageOptions });
+  const source = typeof input === 'string' ? { html: input } : input;
+  const result = await runToolContract(renderPdfTool, { source, pageOptions });
   expect(result.isError).not.toBe(true);
   const { document } = renderPdfTool.output.parse(result.structuredContent);
   const text = result.content.find((block) => block.type === 'text')?.text;
@@ -49,8 +50,60 @@ async function render(
     });
   });
   expect(document.pageCount).toBe(pages.length);
-  return { font, pages };
+  return { font, pages, result };
 }
+
+it('keeps spaces, internal blank lines and ordinary hard breaks', async () => {
+  const { pages } = await render('<pre>  first  \n\n  last </pre><p>After<br></p>');
+  expect(pages.flat().map(({ text }) => text)).toEqual(['  first  ', '', '  last ', 'After', '']);
+});
+
+it('renders template fallbacks and reports dropped styling on both surfaces', async () => {
+  const { pages, result } = await render({
+    template:
+      '<body><noscript><iframe style="display:none" src="https://example.com"></iframe><p>{{name}}</p>{{{contact}}}</noscript><p>After</p></body>',
+    data: { name: 'A & B', contact: '<a href="mailto:a@b.com">a@b.com</a>' },
+  });
+  expect(pages.flat().map(({ text }) => text)).toEqual(['A & B', 'a@b.com', 'After']);
+  expect(result.structuredContent).toMatchObject({ degraded: true });
+  expect(result.content).toContainEqual(
+    expect.objectContaining({ text: expect.stringContaining('**degraded:** true') }),
+  );
+});
+
+it('prints Markdown autolinks once in the PDF', async () => {
+  const { pages } = await render({ markdown: 'See www.example.com today. Mail <a@b.com>.' });
+  expect(pages.flat().map(({ text }) => text)).toEqual([
+    'See www.example.com today. Mail a@b.com.',
+  ]);
+});
+
+it.each([
+  { markdown: '~~~js\ncode\n~~~\n\nAfter' },
+  { markdown: '    code\n\nAfter' },
+  { html: '<pre>code\r\n</pre><p>After</p>' },
+  { html: '<pre>code</pre><p>After</p>' },
+])('lays out the line after code at the same height for %j', async (source) => {
+  const { pages } = await render(source);
+  expect(pages).toEqual([
+    [
+      { x: 54, y: 727, text: 'code' },
+      { x: 54, y: 708.15, text: 'After' },
+    ],
+  ]);
+});
+
+it('retains each extra newline at the end of nested code', async () => {
+  const { pages } = await render('<ul><li>Item<pre>a\n\n\n</pre>After</li></ul>');
+  expect(pages.flat().map(({ text }) => text)).toEqual(['•', 'Item', 'a', '', '', 'After']);
+});
+
+it('ends on the page holding the final line of a fenced block', async () => {
+  const paragraphs = Array.from({ length: 35 }, (_, i) => `Paragraph ${i}`);
+  const { pages } = await render({ markdown: [...paragraphs, '```\nlast line\n```'].join('\n\n') });
+  expect(pages).toHaveLength(1);
+  expect(pages[0]?.map(({ text }) => text)).toEqual([...paragraphs, 'last line']);
+});
 
 it('preserves fitting decorations, ordinary table spacing and a decorated blank page', async () => {
   const decorations = { header: 'HDR {{page}}', footer: 'FTR {{page}}/{{total}}' };

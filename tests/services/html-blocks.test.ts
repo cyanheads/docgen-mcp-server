@@ -7,6 +7,26 @@ import { describe, expect, it } from 'vitest';
 import { htmlToBlocks, markdownToBlocks } from '@/services/document/html-blocks.js';
 
 describe('markdownToBlocks', () => {
+  it('prints bare and bracketed addresses once, including query strings and plus tags', () => {
+    expect(
+      markdownToBlocks('See www.example.com/a?x=1&y=2, a+b@b.com and <c@d.com>.').blocks,
+    ).toEqual([
+      { kind: 'paragraph', text: 'See www.example.com/a?x=1&y=2, a+b@b.com and c@d.com.' },
+    ]);
+  });
+
+  it('parses raw noscript HTML in Markdown without interpreting literal code', () => {
+    const result = markdownToBlocks(
+      '<p>Before</p>\n<noscript><ul><li>A &amp; B</li></ul></noscript>\n\n~~~\n<noscript>code</noscript>\n~~~',
+    );
+    expect(result.degraded).toBe(false);
+    expect(result.blocks).toMatchObject([
+      { kind: 'paragraph', text: 'Before' },
+      { kind: 'listItem', text: 'A & B' },
+      { kind: 'pre', text: '<noscript>code</noscript>\n' },
+    ]);
+  });
+
   it('does not degrade a fence solely because it has a language label', () => {
     expect(markdownToBlocks('\x60\x60\x60ts\n  text\n\x60\x60\x60').degraded).toBe(false);
   });
@@ -82,6 +102,67 @@ const answer = 42;
 });
 
 describe('htmlToBlocks', () => {
+  it('walks fallback markup and detects dropped styling without printing head or script content', () => {
+    const html =
+      '<head><noscript><style>p { color: red }</style></noscript></head><body><noscript><p>Only <strong>this</strong></p><script>hidden()</script></noscript></body>';
+    expect(htmlToBlocks(html)).toEqual({
+      blocks: [{ kind: 'paragraph', text: 'Only this' }],
+      degraded: true,
+    });
+    expect(htmlToBlocks('<noscript><p>First</p></noscript>')).toEqual({
+      blocks: [{ kind: 'paragraph', text: 'First' }],
+      degraded: false,
+    });
+  });
+
+  it('matches scheme prefixes independently of case while keeping address text intact', () => {
+    expect(
+      htmlToBlocks(
+        '<h2><a href="HTTP://example.org/a"><b>example.org</b>/a</a></h2><pre>  <a href="MAILTO:a@b.com">a@b.com</a>  end</pre>',
+      ).blocks,
+    ).toEqual([
+      { kind: 'heading', level: 2, text: 'example.org/a' },
+      { kind: 'pre', text: '  a@b.com  end' },
+    ]);
+  });
+
+  it('keeps HTTP userinfo and mail aliases distinct from bare addresses', () => {
+    expect(
+      htmlToBlocks(
+        '<a href="http://alice@example.org">alice@example.org</a> <a href="mailto:help">help</a>',
+      ).blocks,
+    ).toEqual([
+      {
+        kind: 'paragraph',
+        text: 'alice@example.org (http://alice@example.org) help (mailto:help)',
+      },
+    ]);
+    expect(
+      markdownToBlocks('www.example.org/@me www.example.org/?q=@me <a+b@b.com> <a?b@b.com>').blocks,
+    ).toEqual([
+      { kind: 'paragraph', text: 'www.example.org/@me www.example.org/?q=@me a+b@b.com a?b@b.com' },
+    ]);
+  });
+
+  it('counts the last preformatted line once before joining table cell blocks', () => {
+    const html =
+      '<table><tr><td><pre>code\r\n</pre><p>After</p></td><td><pre>  code \n\n</pre>After</td></tr></table>';
+    expect(htmlToBlocks(html).blocks).toEqual([
+      { kind: 'tableRow', header: false, cells: ['code\nAfter', '  code \n\nAfter'] },
+    ]);
+  });
+
+  it('retains distinct destinations and surrounding text in nested links', () => {
+    const html =
+      '<ol><li>See <a href="http://www.example.org/A">www.example.org/a</a>, <a href="mailto:a@b.com?subject=Hi">a@b.com</a> or <a href="https://example.org">the site</a>.</li></ol>';
+    expect(htmlToBlocks(html).blocks).toMatchObject([
+      {
+        kind: 'listItem',
+        text: 'See www.example.org/a (http://www.example.org/A), a@b.com (mailto:a@b.com?subject=Hi) or the site (https://example.org).',
+      },
+    ]);
+  });
+
   it('prints link destinations inside preformatted text while preserving its spacing', () => {
     expect(
       htmlToBlocks('<pre>  <a href="https://example.com">Source</a>  end</pre>').blocks,

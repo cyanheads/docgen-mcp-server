@@ -102,6 +102,15 @@ function normalizeLine(text: string): string {
   return text.replace(HTML_WHITESPACE, ' ').replace(/^ | $/g, '');
 }
 
+/** Marked adds schemes to bare addresses. HTTP userinfo can look like an email address. */
+function repeatsLinkLabel(href: string, label: string): boolean {
+  if (href === label) return true;
+  if (/^http:\/\/[^@/?#\s]+(?:[/?#]|$)/i.test(href)) {
+    return href.slice('http://'.length) === label;
+  }
+  return /^mailto:[^@\s]+@[^@?\s]+$/i.test(href) && href.slice('mailto:'.length) === label;
+}
+
 function taskCheckbox(node: Element): boolean {
   return (
     node.tagName === 'input' &&
@@ -130,7 +139,7 @@ export function markdownToBlocks(md: string): BlockDocument {
 
 /** Preserves text and block order without executing scripts or loading external resources. */
 export function htmlToBlocks(html: string): BlockDocument {
-  const document = parse(html);
+  const document = parse(html, { scriptingEnabled: false });
   const blocks: DocBlock[] = [];
   let degraded = false;
 
@@ -160,7 +169,7 @@ export function htmlToBlocks(html: string): BlockDocument {
           const childLines = inline(node.childNodes);
           const href = attribute(node, 'href');
           const label = childLines.map(normalizeLine).join(' ').trim();
-          if (href && href !== label) {
+          if (href && !repeatsLinkLabel(href, label)) {
             const suffix = label ? ` (${href})` : href;
             const tail = childLines.length - 1;
             const lastLine = childLines[tail] ?? '';
@@ -326,8 +335,14 @@ function appendLines(lines: string[], text: string[]): void {
   for (const line of rest) lines.push(line);
 }
 
+/** A final LF terminates the last preformatted line. Each earlier LF starts another line. */
+export function preformattedText(text: string): string {
+  return text.endsWith('\n') ? text.slice(0, -1) : text;
+}
+
 /** Keeps nested cell content inside its parent row. */
 function blockText(block: DocBlock): string {
+  if (block.kind === 'pre') return preformattedText(block.text);
   if ('text' in block) {
     if (block.kind !== 'listItem') return block.text;
     const marker = block.continuation ? '' : block.ordered ? `${block.index}. ` : '• ';

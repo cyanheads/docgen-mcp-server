@@ -6,7 +6,7 @@
 import type { Context } from '@cyanheads/mcp-ts-core';
 import { validationError } from '@cyanheads/mcp-ts-core/errors';
 import { PDFDocument, type PDFFont, type PDFPage, rgb, StandardFonts } from 'pdf-lib';
-import type { BlockDocument } from './html-blocks.js';
+import { type BlockDocument, preformattedText } from './html-blocks.js';
 import type { PageOptions } from './render-types.js';
 import { PDF_MIME, type RenderResult } from './types.js';
 
@@ -187,7 +187,7 @@ async function renderPages(
       case 'pre':
         if (block.text === '') break;
         drawWrapped(
-          block.text,
+          preformattedText(block.text),
           11,
           font,
           block.depth === undefined ? 0 : listIndent(block.depth) + 22,
