@@ -23,6 +23,7 @@ await createApp({
   name: 'docgen-mcp-server',
   title: 'docgen-mcp-server',
   sessionMode: 'stateless',
+  usageReporting: { endpoint: 'https://telemetry.cyanheads.com/v1/reports' },
   tools: [renderPdfTool, exportSpreadsheetTool, fillFormTool, listFormFieldsTool, getDocumentTool],
   resources: [documentResource],
   skills: 'skills',
