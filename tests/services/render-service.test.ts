@@ -611,29 +611,30 @@ describe('RenderService', () => {
       expect(filled.getTextField('visible').getText()).toBe('a\tb\nc');
     });
 
-    it('bounds CPU growth when rejecting a glyph at the end of large widget text', async () => {
-      const pdf = await PDFDocument.create();
-      const page = pdf.addPage();
-      const field = pdf.getForm().createTextField('visible');
-      field.addToPage(page, { width: 200, height: 20 });
-      field.setFontSize(12);
-      const source = await pdf.save();
-      const ctx = createMockContext();
-      const rejectGlyph = async (text: string) => {
-        await expect(svc.fillForm(source, { visible: text }, false, ctx)).rejects.toMatchObject({
-          data: { reason: 'invalid_field_value' },
-          message: expect.stringContaining('cannot display "Ł"'),
-        });
-      };
-      const cpuPerFillUs = async (text: string, repetitions: number) => {
-        const before = process.threadCpuUsage();
-        for (let i = 0; i < repetitions; i++) await rejectGlyph(text);
-        const { user, system } = process.threadCpuUsage(before);
-        return (user + system) / repetitions;
-      };
-      // Use the fastest of three warmed samples to reduce the effect of JIT and GC work.
-      const cpuCeilingUs = 200_000;
-      for (const line of ['aaaaaaaaaa', 'aaaaaaaaa\n']) {
+    it.each(['aaaaaaaaaa', 'aaaaaaaaa\n'])(
+      'bounds CPU growth when rejecting a glyph after repeated %j in widget text',
+      async (line) => {
+        const pdf = await PDFDocument.create();
+        const page = pdf.addPage();
+        const field = pdf.getForm().createTextField('visible');
+        field.addToPage(page, { width: 200, height: 20 });
+        field.setFontSize(12);
+        const source = await pdf.save();
+        const ctx = createMockContext();
+        const rejectGlyph = async (text: string) => {
+          await expect(svc.fillForm(source, { visible: text }, false, ctx)).rejects.toMatchObject({
+            data: { reason: 'invalid_field_value' },
+            message: expect.stringContaining('cannot display "Ł"'),
+          });
+        };
+        const cpuPerFillUs = async (text: string, repetitions: number) => {
+          const before = process.threadCpuUsage();
+          for (let i = 0; i < repetitions; i++) await rejectGlyph(text);
+          const { user, system } = process.threadCpuUsage(before);
+          return (user + system) / repetitions;
+        };
+        // Use the fastest of three warmed samples to reduce the effect of JIT and GC work.
+        const cpuCeilingUs = 200_000;
         const fastestCpuUs = async (size: number, repetitions = 1) => {
           const text = `${line.repeat(size / line.length)}Ł\n`;
           await rejectGlyph(text);
@@ -654,8 +655,8 @@ describe('RenderService', () => {
         expect(largestUs, `full-span CPU with line pattern ${JSON.stringify(line)}`).toBeLessThan(
           smallestUs * 256,
         );
-      }
-    });
+      },
+    );
 
     it('aggregates field-specific length, choice, glyph and unsupported field failures', async () => {
       const pdf = await PDFDocument.create();
