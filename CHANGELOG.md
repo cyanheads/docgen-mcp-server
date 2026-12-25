@@ -2,6 +2,10 @@
 
 All notable changes to this project. Each entry links to its full per-version file in [changelog/](changelog/).
 
+## [0.5.1](changelog/0.5.x/0.5.1.md) — 2026-12-25
+
+PDFs now render noscript fallbacks, print matching web and email addresses once and avoid blank pages after code blocks.
+
 ## [0.5.0](changelog/0.5.x/0.5.0.md) — 2026-11-21 · ⚠️ Breaking
 
 PDF rendering preserves HTML and Markdown layout across pages, and spreadsheet date columns handle calendar dates consistently across time zones.
